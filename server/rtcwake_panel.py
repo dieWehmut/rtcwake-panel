@@ -304,7 +304,28 @@ class PanelApplication:
         self._history_lock = threading.RLock()
         self._pending_lock = threading.Lock()
         self._pending_off: Dict[str, int] = {}
+        self._revoked_lock = threading.Lock()
+        self._revoked_sessions: Dict[str, int] = {}
         self._history: List[Dict[str, Any]] = self._load_history()
+
+    def revoke_session(self, signature: str, expires: int) -> None:
+        now = int(time.time())
+        with self._revoked_lock:
+            expired = [key for key, value in self._revoked_sessions.items() if value <= now]
+            for key in expired:
+                del self._revoked_sessions[key]
+            self._revoked_sessions[signature] = expires
+
+    def is_session_revoked(self, signature: str) -> bool:
+        now = int(time.time())
+        with self._revoked_lock:
+            expires = self._revoked_sessions.get(signature)
+            if expires is None:
+                return False
+            if expires <= now:
+                del self._revoked_sessions[signature]
+                return False
+            return True
 
     def _load_history(self) -> List[Dict[str, Any]]:
         if not self.state_path.exists():
@@ -582,6 +603,7 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
             "/api/login",
             "/api/logout",
             "/api/state",
+            "/api/history",
             "/api/schedule",
             "/api/cancel",
             "/api/health",
@@ -660,6 +682,7 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
             "/api/login",
             "/api/logout",
             "/api/state",
+            "/api/history",
             "/api/schedule",
             "/api/cancel",
             "/api/health",
@@ -669,6 +692,7 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
 
         valid_method = (
             (path == "/api/state" and method == "GET")
+            or (path == "/api/history" and method == "GET")
             or (path == "/api/health" and method == "GET")
             or (path in {"/api/login", "/api/logout", "/api/schedule", "/api/cancel"} and method == "POST")
         )
@@ -685,12 +709,16 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
             raise APIError(401, "AUTH_REQUIRED", "unauthorized")
 
         if path == "/api/logout":
+            self._revoke_current_session()
             self._send_empty(
                 204,
                 {"Set-Cookie": self._cleared_session_cookie()},
             )
         elif path == "/api/state":
             self._send_json(200, self.application.state())
+        elif path == "/api/history":
+            history = self.application.history_for_response()
+            self._send_json(200, {"items": history, "count": len(history)})
         elif path == "/api/schedule":
             self._schedule()
         elif path == "/api/cancel":
@@ -792,27 +820,43 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
         secret = self.application.config.token.encode("utf-8")
         return hmac.new(secret, message, hashlib.sha256).hexdigest()
 
-    def _cookie_is_valid(self) -> bool:
+    def _session_parts(self) -> Optional[Tuple[int, str]]:
         raw_cookie = self.headers.get("Cookie")
         if not raw_cookie:
-            return False
-        cookie = SimpleCookie()
+            return None
         try:
+            cookie = SimpleCookie()
             cookie.load(raw_cookie)
             morsel = cookie.get(SESSION_COOKIE)
             if morsel is None:
-                return False
+                return None
             expires_text, signature = morsel.value.split(".", 1)
-            expires = int(expires_text)
+            return int(expires_text), signature
         except (CookieError, ValueError, TypeError):
+            return None
+
+    def _cookie_is_valid(self) -> bool:
+        parts = self._session_parts()
+        if parts is None:
             return False
+        expires, signature = parts
         if expires < int(time.time()):
             return False
         expected = self._session_signature(expires)
         try:
-            return hmac.compare_digest(signature, expected)
+            if not hmac.compare_digest(signature, expected):
+                return False
         except TypeError:
             return False
+        return not self.application.is_session_revoked(signature)
+
+    def _revoke_current_session(self) -> None:
+        parts = self._session_parts()
+        if parts is None:
+            return
+        expires, signature = parts
+        if expires >= int(time.time()):
+            self.application.revoke_session(signature, expires)
 
     def _new_session_cookie(self) -> str:
         expires = int(time.time()) + SESSION_MAX_AGE

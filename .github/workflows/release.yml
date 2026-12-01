@@ -1,0 +1,78 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to publish (v1.2.3 or v1.2.3-rc.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f package-lock.json ]]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Validate release inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9][0-9A-Za-z._-]*$ ]]; then
+            echo "Release tag must start with v and contain no spaces." >&2
+            exit 1
+          fi
+          test -s web/index.html
+          for item in server web install.sh systemd README.md LICENSE; do
+            test -e "$item" || { echo "Missing release item: $item" >&2; exit 1; }
+          done
+
+      - name: Create release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          package_name="rtcwake-panel-${RELEASE_TAG}"
+          mkdir -p ".release/${package_name}"
+          cp -a server web install.sh systemd README.md LICENSE ".release/${package_name}/"
+          tar -C .release -czf "${package_name}.tar.gz" "$package_name"
+          test -s "${package_name}.tar.gz"
+          echo "Created ${package_name}.tar.gz"
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TAG }}
+          files: rtcwake-panel-${{ env.RELEASE_TAG }}.tar.gz
+          generate_release_notes: true

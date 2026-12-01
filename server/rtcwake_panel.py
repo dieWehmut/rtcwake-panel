@@ -33,6 +33,10 @@ SESSION_MAX_AGE = 604800
 MAX_BODY_BYTES = 64 * 1024
 HISTORY_RESPONSE_LIMIT = 50
 RTCWAKE_PATH = Path("/usr/sbin/rtcwake")
+SYSTEMCTL_PATH = Path(shutil.which("systemctl") or "/usr/bin/systemctl")
+SYSTEMD_RUN_PATH = Path(shutil.which("systemd-run") or "/usr/bin/systemd-run")
+SHUTDOWN_PATH = Path(shutil.which("shutdown") or "/sbin/shutdown")
+SHUTDOWN_UNIT = "rtcwake-panel-off"
 RTC_DEVICE_PATH = Path("/dev/rtc0")
 RTC_WAKEALARM_PATH = Path("/sys/class/rtc/rtc0/wakealarm")
 RTC_SINCE_EPOCH_PATH = Path("/sys/class/rtc/rtc0/since_epoch")
@@ -398,6 +402,7 @@ class PanelApplication:
             },
             "permission": permission_status(),
             "history": self.history_for_response(),
+            "pending_window": self._pending_window(),
         }
 
     def health(self) -> Dict[str, Any]:
@@ -510,6 +515,123 @@ class PanelApplication:
             daemon=True,
         ).start()
 
+    def _start_scheduled_shutdown(self, off_at: int) -> None:
+        delay = max(1, off_at - int(time.time()))
+        args = [
+            str(SYSTEMD_RUN_PATH),
+            "--quiet",
+            "--collect",
+            "--unit",
+            SHUTDOWN_UNIT,
+            "--description",
+            "rtcwake-panel scheduled shutdown",
+            "--on-active=%ds" % delay,
+            str(SHUTDOWN_PATH),
+            "-h",
+            "now",
+        ]
+        try:
+            completed = subprocess.run(
+                args,
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RTCWakeFailed("scheduled shutdown failed: %s" % exc) from exc
+        if completed.returncode != 0:
+            detail = (completed.stderr or completed.stdout or "").strip()
+            raise RTCWakeFailed(
+                "scheduled shutdown failed: %s" % (detail or completed.returncode)
+            )
+
+    def _cancel_scheduled_shutdown(self) -> None:
+        for unit in (SHUTDOWN_UNIT + ".timer", SHUTDOWN_UNIT + ".service"):
+            try:
+                subprocess.run(
+                    [str(SYSTEMCTL_PATH), "stop", unit],
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                LOGGER.debug("Failed to stop %s", unit)
+
+    def _mark_window_cancelled(self) -> None:
+        now = int(time.time())
+        changed = False
+        with self._history_lock:
+            for item in self._history:
+                if item.get("mode") != "window" or item.get("status") != "armed":
+                    continue
+                wake = item.get("target_epoch")
+                if isinstance(wake, int) and wake > now:
+                    item["status"] = "cancelled"
+                    changed = True
+            if changed:
+                self._write_history_locked()
+
+    def schedule_window(self, off_at: int, wake_at: int) -> Dict[str, Any]:
+        permission = permission_status()
+        if not permission["can_schedule"]:
+            raise RTCUnavailable(permission["reason"] or "RTC device unavailable")
+
+        now = int(time.time())
+        arm_args = [str(RTCWAKE_PATH), "-m", "no", "-t", str(wake_at)]
+        self._run_rtcwake(arm_args)
+        try:
+            self._start_scheduled_shutdown(off_at)
+        except RTCWakeFailed:
+            try:
+                self._run_rtcwake([str(RTCWAKE_PATH), "-m", "no", "-t", str(now)])
+            except RTCWakeFailed:
+                LOGGER.exception("Failed to roll back RTC alarm after shutdown error")
+            raise
+
+        entry = {
+            "id": secrets.token_hex(3),
+            "created_at": now,
+            "created_iso": local_iso(now),
+            "mode": "window",
+            "action": "off",
+            "requested_seconds": wake_at - now,
+            "target_epoch": wake_at,
+            "target_iso": local_iso(wake_at),
+            "off_epoch": off_at,
+            "off_iso": local_iso(off_at),
+            "status": "armed",
+            "detail": "%s; shutdown at %s"
+            % (self._command_detail(arm_args), local_iso(off_at)),
+        }
+        self._record_history(entry)
+        return {
+            "id": entry["id"],
+            "message": "已安排 %s 关机，%s 自动开机"
+            % (local_iso(off_at), local_iso(wake_at)),
+            "target_epoch": wake_at,
+        }
+
+    def _pending_window(self) -> Optional[Dict[str, Any]]:
+        now = int(time.time())
+        with self._history_lock:
+            for item in self._history:
+                if item.get("mode") != "window" or item.get("status") != "armed":
+                    continue
+                wake = item.get("target_epoch")
+                off = item.get("off_epoch")
+                if not isinstance(wake, int) or not isinstance(off, int) or wake <= now:
+                    continue
+                return {
+                    "off_epoch": off,
+                    "off_iso": item.get("off_iso"),
+                    "wake_epoch": wake,
+                    "wake_iso": item.get("target_iso"),
+                    "entry_id": item.get("id"),
+                }
+        return None
+
     def schedule(
         self,
         mode: str,
@@ -563,6 +685,8 @@ class PanelApplication:
         self._run_rtcwake(
             [str(RTCWAKE_PATH), "-m", "no", "-t", str(int(time.time()))]
         )
+        self._cancel_scheduled_shutdown()
+        self._mark_window_cancelled()
         with self._pending_lock:
             pending_identifiers = list(self._pending_off)
             self._pending_off.clear()
@@ -743,13 +867,38 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
         if "mode" not in payload:
             raise APIError(400, "BAD_REQUEST", "missing mode")
         mode = payload.get("mode")
+        if mode not in ("delay", "at", "window"):
+            raise APIError(400, "BAD_REQUEST", "mode must be delay, at or window")
+
+        now = int(time.time())
+        if mode == "window":
+            if set(payload) != {"mode", "off_at", "wake_at"}:
+                raise APIError(400, "BAD_REQUEST", "invalid window request fields")
+            off_at = payload.get("off_at")
+            wake_at = payload.get("wake_at")
+            for name, value in (("off_at", off_at), ("wake_at", wake_at)):
+                if isinstance(value, bool) or not isinstance(value, int):
+                    raise APIError(400, "BAD_REQUEST", name + " must be an integer")
+            if off_at <= now + 60 or off_at > now + 2678400:
+                raise APIError(
+                    400,
+                    "BAD_REQUEST",
+                    "off_at must be at least 60 seconds and at most 31 days in the future",
+                )
+            if wake_at <= off_at + 60 or wake_at > now + 2678400:
+                raise APIError(
+                    400,
+                    "BAD_REQUEST",
+                    "wake_at must be at least 60 seconds after off_at and within 31 days",
+                )
+            result = self.application.schedule_window(off_at=off_at, wake_at=wake_at)
+            self._send_json(202, result)
+            return
+
         action = payload.get("action")
-        if mode not in ("delay", "at"):
-            raise APIError(400, "BAD_REQUEST", "mode must be delay or at")
         if action not in ("off", "no"):
             raise APIError(400, "BAD_REQUEST", "action must be off or no")
 
-        now = int(time.time())
         if mode == "delay":
             if set(payload) != {"mode", "seconds", "action"}:
                 raise APIError(400, "BAD_REQUEST", "invalid delay request fields")

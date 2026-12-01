@@ -1,4 +1,4 @@
-﻿"""HTTP edge-case tests that reuse the API contract test fixture."""
+"""HTTP edge-case tests that reuse the API contract test fixture."""
 
 import http.client
 import json

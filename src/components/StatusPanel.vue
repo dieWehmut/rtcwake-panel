@@ -43,6 +43,19 @@ const nextWake = computed(() =>
       唤醒时刻 {{ nextWake }} · RTC 设备 {{ state.rtc.device }}
     </p>
 
+    <div
+      v-if="state.pending_window"
+      class="pending-window"
+      style="margin: 0 0 20px; padding: 14px 16px; border: 1px solid var(--site-border); border-radius: 10px; background: color-mix(in srgb, var(--site-accent) 8%, transparent)"
+    >
+      <div style="font-size: 13px; color: var(--site-muted); margin-bottom: 6px">已安排的关机窗口</div>
+      <div style="font-size: 15px; font-weight: 700">
+        {{ formatDateTime(state.pending_window.off_epoch) }} 关机
+        <span style="color: var(--site-accent); margin: 0 6px">→</span>
+        {{ formatDateTime(state.pending_window.wake_epoch) }} 开机
+      </div>
+    </div>
+
     <div class="grid grid--stats">
       <div class="stat">
         <div class="stat__label">主机</div>

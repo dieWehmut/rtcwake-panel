@@ -32,13 +32,23 @@ export interface HistoryEntry {
   id: string
   created_at: number
   created_iso: string
-  mode: 'delay' | 'at'
+  mode: 'delay' | 'at' | 'window'
   action: 'off' | 'no'
   requested_seconds: number | null
   target_epoch: number
   target_iso: string
   status: string
   detail: string
+  off_epoch?: number
+  off_iso?: string
+}
+
+export interface PendingWindow {
+  off_epoch: number
+  off_iso: string | null
+  wake_epoch: number
+  wake_iso: string | null
+  entry_id?: string
 }
 
 export interface PanelState {
@@ -47,11 +57,13 @@ export interface PanelState {
   rtcwake: RtcwakeInfo
   permission: PermissionInfo
   history: HistoryEntry[]
+  pending_window: PendingWindow | null
 }
 
 export type ScheduleRequest =
   | { mode: 'delay'; seconds: number; action: 'off' | 'no' }
   | { mode: 'at'; at: number; action: 'off' | 'no' }
+  | { mode: 'window'; off_at: number; wake_at: number }
 
 export interface ApiError {
   error: string

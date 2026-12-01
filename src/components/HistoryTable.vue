@@ -4,6 +4,7 @@ import { formatDateTime, type HistoryEntry } from '../api'
 defineProps<{ items: HistoryEntry[] }>()
 
 function actionLabel(entry: HistoryEntry): string {
+  if (entry.mode === 'window') return '定点'
   return entry.action === 'off' ? '关机' : '仅布防'
 }
 

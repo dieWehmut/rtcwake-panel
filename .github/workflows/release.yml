@@ -1,72 +1,85 @@
 name: Release
 
-on:
+"on":
   push:
     tags:
       - "v*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to publish (v1.2.3 or v1.2.3-rc.1)"
+        description: "Tag to publish (for example v1.2.3 or v1.2.3-rc.1)"
         required: true
         type: string
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   release:
     name: Build and publish
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
-      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
     steps:
+      - name: Validate release tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "${RELEASE_TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
+            echo "::error::Invalid release tag '${RELEASE_TAG}'; expected vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-<prerelease>."
+            exit 1
+          fi
+          echo "Releasing ${RELEASE_TAG}"
+
       - name: Check out source
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+          cache: npm
 
       - name: Install dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -f package-lock.json ]]; then
-            npm ci
-          else
-            npm install
-          fi
+        run: npm ci
 
       - name: Build frontend
         run: npm run build
 
-      - name: Validate release inputs
+      - name: Verify release contents
         shell: bash
         run: |
           set -euo pipefail
-          if [[ ! "$RELEASE_TAG" =~ ^v[0-9][0-9A-Za-z._-]*$ ]]; then
-            echo "Release tag must start with v and contain no spaces." >&2
-            exit 1
-          fi
           test -s web/index.html
           for item in server web install.sh systemd README.md LICENSE; do
-            test -e "$item" || { echo "Missing release item: $item" >&2; exit 1; }
+            if [[ ! -e "${item}" ]]; then
+              echo "::error::Missing release item: ${item}"
+              exit 1
+            fi
           done
+          echo "All release items are present."
 
       - name: Create release archive
         shell: bash
         run: |
           set -euo pipefail
           package_name="rtcwake-panel-${RELEASE_TAG}"
+          rm -rf .release
           mkdir -p ".release/${package_name}"
           cp -a server web install.sh systemd README.md LICENSE ".release/${package_name}/"
-          tar -C .release -czf "${package_name}.tar.gz" "$package_name"
-          test -s "${package_name}.tar.gz"
+          find ".release/${package_name}" -type d -name __pycache__ -prune -exec rm -rf -- {} +
+          tar -C .release --owner=0 --group=0 --numeric-owner -czf "${package_name}.tar.gz" "${package_name}"
+          sha256sum "${package_name}.tar.gz" > "${package_name}.tar.gz.sha256"
+          cat "${package_name}.tar.gz.sha256"
           echo "Created ${package_name}.tar.gz"
 
       - name: Publish GitHub release
@@ -74,5 +87,9 @@ jobs:
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: ${{ env.RELEASE_TAG }}
-          files: rtcwake-panel-${{ env.RELEASE_TAG }}.tar.gz
+          files: |
+            rtcwake-panel-${{ env.RELEASE_TAG }}.tar.gz
+            rtcwake-panel-${{ env.RELEASE_TAG }}.tar.gz.sha256
+          fail_on_unmatched_files: true
+          prerelease: ${{ contains(env.RELEASE_TAG, '-') }}
           generate_release_notes: true

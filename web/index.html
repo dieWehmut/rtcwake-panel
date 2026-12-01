@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <title>rtcwake panel</title>
+    <script>
+      (function () {
+        var theme = 'dark'
+        try {
+          var saved = localStorage.getItem('rtw-theme')
+          if (saved === 'light' || saved === 'dark') theme = saved
+        } catch (error) {}
+        document.documentElement.setAttribute('data-theme', theme)
+        document.documentElement.style.colorScheme = theme
+      })()
+    </script>
+    <script type="module" crossorigin src="/assets/index-CYdg-ELn.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-BsaP3UmA.css">
+  </head>
+  <body>
+    <div id="app"></div>
+  </body>
+</html>

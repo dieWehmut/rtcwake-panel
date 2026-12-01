@@ -11,7 +11,8 @@
   - 成功 204，并在响应头写入
     `Set-Cookie: rtw_session=<hmac>; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`
   - 失败 401 `{"error":"invalid token","code":"AUTH_INVALID"}`
-- `POST /api/logout` 清除 Cookie，204
+- `POST /api/logout` 清除 Cookie 并在服务端吊销当前会话签名，204
+  - 吊销记录保存在内存中，服务重启后清空；轮换 token 会让所有旧会话立即失效
 - 除 `/api/login`、`/api/health` 与静态资源外，其余接口都要求有效 Cookie，
   或请求头 `X-Panel-Token: <token>`。
 - 未通过鉴权返回 401 `{"error":"unauthorized","code":"AUTH_REQUIRED"}`
@@ -108,6 +109,31 @@
 
 ```json
 { "message": "已清除唤醒闹钟" }
+```
+
+## GET /api/history
+
+需要鉴权。返回最近 50 条调度记录，按时间倒序，便于脚本或外部系统直接读取。
+`GET /api/state` 也会内嵌同一份 `history` 数组。
+
+```json
+{
+  "items": [
+    {
+      "id": "a96db0",
+      "created_at": 1796123364,
+      "created_iso": "2026-12-01T19:09:24+08:00",
+      "mode": "delay",
+      "action": "off",
+      "requested_seconds": 300,
+      "target_epoch": 1796123664,
+      "target_iso": "2026-12-01T19:14:24+08:00",
+      "status": "armed",
+      "detail": "/usr/sbin/rtcwake -m off -s 300"
+    }
+  ],
+  "count": 1
+}
 ```
 
 ## GET /api/health

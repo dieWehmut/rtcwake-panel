@@ -15,3 +15,11 @@
 1. 修改 `/etc/rtcwake-panel/config.json` 中的 token。
 2. 执行 `systemctl restart rtcwake-panel` 使新配置生效。
 3. 更新所有客户端保存的 token。
+
+## 会话失效
+
+`POST /api/logout` 除了让浏览器删除 Cookie，还会把当前会话签名写入服务端内存吊销表。
+之后即使重放旧的 Cookie，接口也会返回 401。
+
+吊销表随服务重启清空，旧 Cookie 仍受 12 小时有效期约束。轮换 token 会让所有已有
+会话立即失效，因为签名密钥就是 token 本身。

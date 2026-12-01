@@ -1,22 +1,10 @@
-# 快速上手
+# rtcwake-panel 快速上手
 
-从零到跑通第一个定时开机计划，大约 60 秒。
+这份指南帮助你在 Linux 主机上完成安装、登录并设置第一个 RTC 唤醒计划。
 
-## 1. 前置检查
+## 60 秒上手
 
-| 要求 | 验证命令 | 说明 |
-|---|---|---|
-| Linux 主机 | `uname -s` | Debian / Ubuntu / Proxmox VE 均可 |
-| root 权限 | `id -u` | 输出 `0` 才行 |
-| RTC 设备 | `ls /dev/rtc0` | 没有设备说明主板未暴露 RTC |
-| wakealarm 接口 | `ls /sys/class/rtc/rtc0/wakealarm` | 内核 RTC 驱动提供 |
-| `rtcwake` | `command -v rtcwake` | 来自 util-linux |
-| Python 3.11+ | `python3 -V` | 全标准库实现，无需 pip |
-| 端口 8787 | `ss -lntp \| grep 8787` | 无输出表示空闲 |
-
-缺 `rtcwake` 时执行 `apt install util-linux`。
-
-## 2. 安装
+1. 克隆仓库并运行安装脚本：
 
 ```bash
 git clone https://github.com/dieWehmut/rtcwake-panel.git
@@ -24,95 +12,87 @@ cd rtcwake-panel
 sudo bash install.sh
 ```
 
-安装脚本会完成这些事：
-
-1. 校验 root 与依赖，缺失时自动安装
-2. 把程序装到 `/opt/rtcwake-panel`
-3. 首次安装时生成随机访问令牌，写入 `/etc/rtcwake-panel/config.json`（权限 `0600`）
-4. 安装并启用 `rtcwake-panel.service`
-5. 等待健康检查通过
-
-结束时终端会打印访问地址和令牌，例如：
+2. 安装成功后，终端会打印访问地址和 token，例如：
 
 ```text
-Access URL: http://192.168.10.2:8787
-Token: <一次性显示的随机令牌>
+Access URL: http://192.168.1.10:8787
+Token: <安装时生成的 token>
 ```
 
-令牌只显示这一次。请立刻保存，丢了可以执行
-`sudo python3 -c "import json;print(json.load(open('/etc/rtcwake-panel/config.json'))['token'])"` 找回。
+3. 浏览器打开 `http://<host>:8787`，输入上一步打印的 token 登录。
 
-## 3. 打开面板
+如果遗失 token，可执行 `sudo cat /etc/rtcwake-panel/config.json` 找回。
 
-浏览器访问 `http://<主机IP>:8787`，输入令牌登录。
+## 前置条件
 
-登录成功后看到三块内容：
-
-- **运行状态**：主机名、内核、PVE 版本、运行时长、RTC 是否可用
-- **RTC 闹钟**：当前闹钟时间、剩余秒数、`/dev/rtc0` 设备状态
-- **新建计划**：延迟唤醒、指定时刻唤醒、快捷按钮
-
-会话使用 HttpOnly + SameSite=Strict 的 HMAC 签名 Cookie，默认有效期 12 小时。
-
-## 4. 三种模式
-
-| 模式 | 参数 | 行为 |
+| 项目 | 检查命令 | 要求 |
 |---|---|---|
-| `delay` | `seconds` | 从现在起 N 秒后唤醒。选择"关机"会执行 `rtcwake -m off -s N` |
-| `at` | `at`（Unix 时间戳） | 在指定时刻唤醒，等价于 `rtcwake -m off -t <epoch>` |
-| `no` | 同上 | 只写 RTC 闹钟**不关机**，适合第一次验证 |
+| Linux | `uname -s` | 支持 Debian、Ubuntu 和 Proxmox VE |
+| `/dev/rtc0` | `ls -l /dev/rtc0` | 内核已暴露 RTC 0，且应存在 `/sys/class/rtc/rtc0/wakealarm` |
+| `rtcwake` | `command -v rtcwake` | 已安装 util-linux，并提供 `/usr/sbin/rtcwake` |
+| root 权限 | `id -u` | 输出 `0`；安装、卸载和布防需要 root |
+| Python 3.11+ | `python3 -V` | 运行面板后端，安装脚本会检查依赖 |
+| 8787 端口 | `sudo ss -lntp \| grep ':8787'` | 无输出表示端口空闲；默认监听 `0.0.0.0:8787` |
 
-第一次接触一台新机器，建议先用 `no` 模式：
+可一次完成主要检查：
 
 ```bash
-# 布防 5 分钟但不关机
-curl -b cookie.txt -X POST http://127.0.0.1:8787/api/schedule \
-  -H 'Content-Type: application/json' \
-  -d '{"mode":"delay","seconds":300,"action":"no"}'
-
-# 确认内核真的收到了闹钟
-cat /sys/class/rtc/rtc0/wakealarm
-
-# 取消
-curl -b cookie.txt -X POST http://127.0.0.1:8787/api/cancel \
-  -H 'Content-Type: application/json' -d '{}'
+uname -s
+ls -l /dev/rtc0
+command -v rtcwake
+id -u
+python3 -V
+sudo ss -lntp | grep ':8787'
 ```
 
-确认无误后，再点面板上的「5 分钟后唤醒并关机」。
+缺少 `rtcwake` 时，Debian/Ubuntu/PVE 可安装 `util-linux`。
 
-## 5. 常见问题
+## 三种模式
 
-**关机后没有自动开机**
+| 模式 | 行为 | 面板操作与等价命令 |
+|---|---|---|
+| `delay` | 从现在起 N 秒后关机，并在到点唤醒 | 输入分钟数并选择「关机并定时唤醒」；等价于 `rtcwake -m off -s <秒数>` |
+| `at` | 在指定时刻关机，并在到点唤醒 | 选择「指定时刻」并输入本地日期时间；面板转换为 Unix 时间戳后调用 `rtcwake -m off -t <epoch>` |
+| `no` | 只布防 RTC 闹钟，当前系统不关机 | 选定 `delay` 或 `at` 目标后点击「仅设置闹钟」；等价于 `rtcwake -m no -s <秒数>` 或 `rtcwake -m no -t <epoch>` |
 
-进 BIOS/UEFI 找 `RTC Alarm Power On`、`Wake on RTC` 或 `Resume by Alarm` 并启用。
-软件层能写闹钟，固件层不认就醒不过来。
+操作提示：
 
-**时间差了 8 小时**
+- `delay` 的时长以秒传入 API，浏览器通常用分钟输入并自动换算。
+- `at` 使用浏览器中的本地时间，提交时转换为 Unix 秒。
+- `no` 是仅布防动作，可配合两种时间模式使用，适合首次验证 RTC。
 
-RTC 时钟按 UTC 保存，系统按本地时区显示。用 `hwclock --show --utc` 核对。
+首次使用建议先用 `no` 布防并检查结果，再尝试真正的关机唤醒。
 
-**服务起不来**
+## 常见问题
+
+### 关机后没有自动开机
+
+进入 BIOS/UEFI，启用 `RTC Alarm Power On`、`Wake on RTC` 或
+`Resume by Alarm`。软件写入了闹钟，但主板固件也必须允许 RTC 唤醒。
+
+### 时间差了数小时
+
+RTC 通常使用 UTC。用 `sudo hwclock --show --utc` 核对硬件时钟，并用
+`timedatectl` 检查系统时区。保持 RTC 为 UTC，可避免切换时区后的唤醒偏移。
+
+### 服务或闹钟设置失败
+
+持续查看服务日志：
 
 ```bash
-systemctl status rtcwake-panel --no-pager
-journalctl -u rtcwake-panel -n 50 --no-pager
+sudo journalctl -u rtcwake-panel -f
 ```
 
-**端口冲突**
+## 卸载
 
-编辑 `/etc/rtcwake-panel/config.json` 的监听地址，然后 `sudo systemctl restart rtcwake-panel`。
-
-## 6. 卸载
+保留配置和历史记录：
 
 ```bash
-# 保留配置与历史
 sudo bash install.sh --uninstall
+```
 
-# 连配置和历史一起删除
+同时删除配置、历史记录和所有安装数据：
+
+```bash
 sudo bash install.sh --uninstall --purge
 ```
-
-## 7. 安全提醒
-
-面板默认监听 `0.0.0.0:8787`，且以 root 运行以便调用 `rtcwake`。
-暴露到公网前请放到带 TLS 的反向代理后面（Caddy / Nginx），并在防火墙层限制来源 IP。

@@ -1,0 +1,28 @@
+[Unit]
+Description=rtCWake Panel
+Documentation=https://github.com/dieWehmut/rtcwake-panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/rtcwake-panel
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/rtcwake-panel/server/rtcwake_panel.py
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+UMask=0027
+StateDirectory=rtcwake-panel
+StateDirectoryMode=0750
+PrivateTmp=yes
+ProtectHome=read-only
+ProtectSystem=full
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=rtcwake-panel
+
+[Install]
+WantedBy=multi-user.target

@@ -320,8 +320,9 @@ wait_for_health() {
         if (( remaining < 1 )); then
             remaining=1
         fi
-        if curl -fsS --max-time "${remaining}" --noproxy '*' "${url}" 2>/dev/null \
-            | grep -Eq '"ok"[[:space:]]*:[[:space:]]*true'; then
+        local response=""
+        if response="$(curl -fsS --max-time "${remaining}" --noproxy '*' "${url}" 2>/dev/null)" \
+            && grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' <<< "${response}"; then
             return 0
         fi
         sleep 0.5
@@ -331,8 +332,10 @@ wait_for_health() {
 
 first_host_ip() {
     local address=""
+    local addresses=""
     if command -v hostname >/dev/null 2>&1; then
-        address="$(hostname -I 2>/dev/null | awk 'NF {print $1; exit}')" || address=""
+        addresses="$(hostname -I 2>/dev/null || true)"
+        read -r address _ <<< "${addresses}" || true
     fi
     if [[ -z "${address}" ]]; then
         address="127.0.0.1"

@@ -49,6 +49,17 @@ jobs:
           node-version: "20"
           cache: npm
 
+      - name: Verify package version
+        shell: bash
+        run: |
+          set -euo pipefail
+          package_version="$(node -p 'require("./package.json").version')"
+          if [[ "v${package_version}" != "${RELEASE_TAG}" ]]; then
+            echo "::error::package.json version '${package_version}' does not match release tag '${RELEASE_TAG}'."
+            exit 1
+          fi
+          echo "package.json version ${package_version} matches ${RELEASE_TAG}"
+
       - name: Install dependencies
         run: npm ci
 

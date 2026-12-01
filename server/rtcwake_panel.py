@@ -20,7 +20,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from http.cookies import SimpleCookie
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -648,7 +648,7 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
         except Exception:
-            LOGGER.exception("request or child process failure")
+            LOGGER.exception("Unhandled exception while handling request")
             self._send_json(
                 500,
                 {"error": "internal server error", "code": "INTERNAL_ERROR"},
@@ -700,7 +700,7 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
     def _login(self) -> None:
         payload = self._read_json_object()
         if set(payload) != {"token"} or not isinstance(payload.get("token"), str):
-            raise APIError(400, "BAD_REQUEST", "bad request")
+            raise APIError(400, "BAD_REQUEST", "token must be a string")
         submitted = payload["token"].encode("utf-8")
         expected = self.application.config.token.encode("utf-8")
         if not hmac.compare_digest(submitted, expected):
@@ -713,36 +713,36 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
     def _schedule(self) -> None:
         payload = self._read_json_object()
         if "mode" not in payload:
-            raise APIError(400, "BAD_REQUEST", "bad request")
+            raise APIError(400, "BAD_REQUEST", "missing mode")
         mode = payload.get("mode")
         action = payload.get("action")
         if mode not in ("delay", "at"):
-            raise APIError(400, "BAD_REQUEST", "bad request")
+            raise APIError(400, "BAD_REQUEST", "mode must be delay or at")
         if action not in ("off", "no"):
-            raise APIError(400, "BAD_REQUEST", "bad request")
+            raise APIError(400, "BAD_REQUEST", "action must be off or no")
 
         now = int(time.time())
         if mode == "delay":
             if set(payload) != {"mode", "seconds", "action"}:
-                raise APIError(400, "BAD_REQUEST", "bad request")
+                raise APIError(400, "BAD_REQUEST", "invalid delay request fields")
             seconds = payload.get("seconds")
             if isinstance(seconds, bool) or not isinstance(seconds, int):
-                raise APIError(400, "BAD_REQUEST", "bad request")
+                raise APIError(400, "BAD_REQUEST", "seconds must be an integer")
             if not 60 <= seconds <= 2592000:
-                raise APIError(400, "BAD_REQUEST", "bad request")
+                raise APIError(400, "BAD_REQUEST", "seconds must be between 60 and 2592000")
             target_epoch = now + seconds
             requested_seconds = seconds
         else:
             if set(payload) != {"mode", "at", "action"}:
-                raise APIError(400, "BAD_REQUEST", "bad request")
+                raise APIError(400, "BAD_REQUEST", "invalid at request fields")
             at = payload.get("at")
             if isinstance(at, bool) or not isinstance(at, int):
-                raise APIError(400, "BAD_REQUEST", "bad request")
+                raise APIError(400, "BAD_REQUEST", "at must be an integer")
             if at <= now + 60 or at > now + 2592000:
                 raise APIError(
                     400,
                     "BAD_REQUEST",
-                    "bad request",
+                    "at must be more than 60 seconds and at most 30 days in the future",
                 )
             target_epoch = at
             requested_seconds = at - now
@@ -758,22 +758,22 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
     def _read_json_object(self) -> Dict[str, Any]:
         raw_length = self.headers.get("Content-Length")
         if raw_length is None:
-            raise APIError(400, "BAD_REQUEST", "bad request")
+            raise APIError(400, "BAD_REQUEST", "missing Content-Length")
         try:
             length = int(raw_length)
         except ValueError as exc:
-            raise APIError(400, "BAD_REQUEST", "bad request")
+            raise APIError(400, "BAD_REQUEST", "invalid Content-Length")
         if length <= 0 or length > MAX_BODY_BYTES:
-            raise APIError(400, "BAD_REQUEST", "bad request")
+            raise APIError(400, "BAD_REQUEST", "invalid request body length")
         body = self.rfile.read(length)
         if len(body) != length:
-            raise APIError(400, "BAD_REQUEST", "bad request")
+            raise APIError(400, "BAD_REQUEST", "incomplete request body")
         try:
             payload = json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise APIError(400, "BAD_REQUEST", "bad request")
+            raise APIError(400, "BAD_REQUEST", "request body must be valid JSON")
         if not isinstance(payload, dict):
-            raise APIError(400, "BAD_REQUEST", "bad request")
+            raise APIError(400, "BAD_REQUEST", "request body must be a JSON object")
         return payload
 
     def _authenticated(self) -> bool:
@@ -804,12 +804,15 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
                 return False
             expires_text, signature = morsel.value.split(".", 1)
             expires = int(expires_text)
-        except (ValueError, TypeError):
+        except (CookieError, ValueError, TypeError):
             return False
         if expires < int(time.time()):
             return False
         expected = self._session_signature(expires)
-        return hmac.compare_digest(signature, expected)
+        try:
+            return hmac.compare_digest(signature, expected)
+        except TypeError:
+            return False
 
     def _new_session_cookie(self) -> str:
         expires = int(time.time()) + SESSION_MAX_AGE
@@ -941,7 +944,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         config = load_config(config_path)
         application = PanelApplication(config, state_path, web_root)
     except (OSError, ValueError) as exc:
-        LOGGER.error("rtcwake-panel error")
+        LOGGER.error("Startup failed: %s", exc)
         return 1
 
     if arguments.check:

@@ -150,6 +150,18 @@ sudo ./install.sh --uninstall --purge
 
 `--purge` 不能单独使用。两种卸载方式都会停止并禁用服务，删除 `/opt/rtcwake-panel/` 和 systemd 单元。
 
+## 文档
+
+- [真机测试记录](docs/REAL-MACHINE-TEST.md)：2026-12-01 在 Proxmox VE 9.1.7 实测 `rtcwake -m off -s 300`，关机 5 分钟后自动唤醒
+- [快速上手](docs/QUICKSTART.md)：60 秒装好并跑通第一个计划
+- [部署清单](docs/DEPLOY.md)：安装、验证、回滚
+- [架构说明](docs/ARCHITECTURE.md)：后端线程模型、鉴权、关机时序
+- [RTC 原理](docs/RTC-PRIMER.md)：RTC、BIOS 与 `rtcwake` 的关系
+- [HTTP API](docs/API.md)：接口契约与错误码
+- [安全模型](docs/SECURITY.md)：令牌、Cookie 与监听面
+- [测试说明](docs/TESTING.md)：单元测试与端到端检查
+- [发布流程](docs/RELEASING.md)：打标签与产物校验
+
 ## 目录结构
 
 ```text
@@ -158,7 +170,14 @@ rtcwake-panel/
 │   └── release.yml          # 标签发布与前端构建
 ├── docs/
 │   ├── API.md               # HTTP API 契约
-│   └── DEPLOY.md            # 部署、验证和回滚
+│   ├── DEPLOY.md            # 部署、验证和回滚
+│   ├── ARCHITECTURE.md      # 架构与代码导览
+│   ├── RTC-PRIMER.md        # RTC 与 rtcwake 原理
+│   ├── REAL-MACHINE-TEST.md # 真机开关机测试记录
+│   ├── EDGE-CASES.md        # 边界场景
+│   ├── SECURITY.md          # 安全模型
+│   ├── TESTING.md           # 测试说明
+│   └── RELEASING.md         # 发布流程
 ├── scripts/
 │   └── e2e_check.py         # 端到端检查
 ├── server/

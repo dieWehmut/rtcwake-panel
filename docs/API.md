@@ -47,6 +47,13 @@
     "can_schedule": true,
     "reason": null
   },
+  "pending_window": {
+    "off_epoch": 1764600300,
+    "off_iso": "2026-12-01T16:05:00+08:00",
+    "wake_epoch": 1764603600,
+    "wake_iso": "2026-12-01T17:00:00+08:00",
+    "entry_id": "6f1c2a"
+  },
   "history": [
     {
       "id": "6f1c2a",
@@ -65,6 +72,8 @@
 ```
 
 `alarm_epoch` 为 `null` 表示当前没有生效的唤醒闹钟。
+`pending_window` 描述当前待执行的定点关机任务，`entry_id` 对应调度记录 ID；
+没有待执行任务时 `pending_window` 为 `null`。
 `history` 最多返回最近 50 条，按 `created_at` 倒序。
 
 ## POST /api/schedule
@@ -81,13 +90,25 @@
 { "mode": "at", "at": 1764603600, "action": "off" }
 ```
 
+或
+
+```json
+{ "mode": "window", "off_at": 1764600300, "wake_at": 1764603600 }
+```
+
 - `mode=delay` 时使用 `rtcwake -m <action> -s <seconds>`
 - `mode=at` 时使用 `rtcwake -m <action> -t <epoch>`
+- `mode=window` 时，服务端先执行 `rtcwake -m no -t <wake_at>` 布防，再执行
+  `systemd-run --on-active=<seconds> --unit=rtcwake-panel-off shutdown -h now` 安排关机
 - `action=off` 表示写入闹钟后立即关机
 - `action=no` 表示只写闹钟，机器继续运行
 
 校验规则
 
+- `mode=window` 请求体只能包含 `mode`、`off_at` 和 `wake_at`；
+  `off_at` 与 `wake_at` 均为必填整数
+- `mode=window` 时，`off_at` 至少为当前时间后 60 秒，最多为当前时间后 31 天
+- `mode=window` 时，`wake_at` 至少比 `off_at` 晚 60 秒，且不得晚于当前时间后 31 天
 - `seconds` 为整数，范围 60 到 2 592 000（30 天）
 - `at` 必须大于当前时间 60 秒且不超过 30 天
 - 缺少 RTC 设备或非 root 时返回 409 `{"error":"...","code":"RTC_UNAVAILABLE"}`
@@ -98,6 +119,17 @@
 { "id": "6f1c2a", "message": "已设置 300 秒后唤醒并关机", "target_epoch": 1764600300 }
 ```
 
+`mode=window` 成功返回 202，包含 `id`、`message` 和 `target_epoch`，
+其中 `target_epoch` 等于 `wake_at`。
+
+```json
+{
+  "id": "6f1c2a",
+  "message": "已安排 2026-12-01T16:05:00+08:00 关机，2026-12-01T17:00:00+08:00 自动开机",
+  "target_epoch": 1764603600
+}
+```
+
 `action=off` 时服务端先返回 202，再延迟约 1.5 秒执行关机，
 让浏览器能收到响应并展示"正在关机"状态。
 
@@ -105,7 +137,8 @@
 
 ## POST /api/cancel
 
-清除唤醒闹钟，等价于 `rtcwake -m no -t <now>`。
+同时取消 RTC 闹钟与待执行的关机任务。清除 RTC 闹钟等价于
+`rtcwake -m no -t <now>`。
 
 ```json
 { "message": "已清除唤醒闹钟" }

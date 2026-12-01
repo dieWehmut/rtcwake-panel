@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import FloatSettings from './components/FloatSettings.vue'
 import HistoryTable from './components/HistoryTable.vue'
 import HostInfo from './components/HostInfo.vue'
 import LiveClock from './components/LiveClock.vue'
 import LoginGate from './components/LoginGate.vue'
+import PageHeading from './components/PageHeading.vue'
+import PanelFooter from './components/PanelFooter.vue'
 import QuickActions from './components/QuickActions.vue'
 import RtcClockWidget from './components/RtcClockWidget.vue'
 import ScheduleForm from './components/ScheduleForm.vue'
+import ScrollSpySidebar from './components/ScrollSpySidebar.vue'
+import SiteBreadcrumb from './components/SiteBreadcrumb.vue'
+import SiteSidebar from './components/SiteSidebar.vue'
 import StatusPanel from './components/StatusPanel.vue'
-import ThemeToggle from './components/ThemeToggle.vue'
 import { useNow } from './composables/useNow'
 import { demoCancel, demoSchedule, demoState, isDemoMode } from './api-demo'
 import {
@@ -28,6 +33,14 @@ type LoginPayload = { token: string; remember: boolean }
 const TOKEN_KEY = 'rtw-panel-token'
 const THEME_KEY = 'rtw-theme'
 
+const SECTIONS = [
+  { anchor: 'status', label: '运行状态' },
+  { anchor: 'rtc', label: 'RTC 闹钟' },
+  { anchor: 'quick', label: '快捷操作' },
+  { anchor: 'new', label: '新建计划' },
+  { anchor: 'history', label: '操作记录' },
+]
+
 const demo = isDemoMode()
 const authed = ref(false)
 const loading = ref(true)
@@ -35,12 +48,18 @@ const busy = ref(false)
 const state = ref<PanelState | null>(null)
 const toasts = ref<Toast[]>([])
 const theme = ref<'dark' | 'light'>('dark')
+const activeSection = ref(SECTIONS[0].anchor)
 const { now } = useNow()
 
 let timer: number | undefined
 let toastSeed = 0
 
 const canSchedule = computed(() => Boolean(state.value?.permission.can_schedule))
+
+const crumbs = computed(() => {
+  const current = SECTIONS.find((item) => item.anchor === activeSection.value) || SECTIONS[0]
+  return [{ label: 'Home', anchor: 'status' }, { label: 'Power', anchor: 'status' }, { label: current.label }]
+})
 
 function readStorage(key: string): string | null {
   try {
@@ -215,102 +234,82 @@ onBeforeUnmount(stopPolling)
 
   <div v-else-if="loading" class="login"><p class="muted">正在连接面板…</p></div>
 
-  <div v-else class="desktop-layout">
-    <aside class="site-sidebar">
-      <div class="site-sidebar__avatar-link" aria-hidden="true">
-        <svg class="site-sidebar__avatar" viewBox="0 0 96 96" role="img" aria-label="rtcwake panel">
-          <defs>
-            <linearGradient id="rtw-mark" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#9b3dff" />
-              <stop offset="100%" stop-color="#4a1d7a" />
-            </linearGradient>
-          </defs>
-          <circle cx="48" cy="48" r="46" fill="url(#rtw-mark)" />
-          <circle cx="48" cy="48" r="30" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="3" />
-          <path d="M48 30v20l13 8" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" />
-        </svg>
-      </div>
+  <template v-else>
+    <div class="desktop-layout">
+      <SiteSidebar class="desktop-layout__sidebar" :items="SECTIONS" :active="activeSection" />
 
-      <div class="site-sidebar__identity">
-        <div class="site-sidebar__title">rtcwake</div>
-        <div class="site-sidebar__sub">power schedule</div>
-      </div>
+      <SiteBreadcrumb :crumbs="crumbs" />
 
-      <nav class="nav-menu" aria-label="主导航">
-        <a class="nav-menu__item is-active" href="#status">运行状态</a>
-        <a class="nav-menu__item" href="#rtc">RTC 闹钟</a>
-        <a class="nav-menu__item" href="#quick">快捷操作</a>
-        <a class="nav-menu__item" href="#new">新建计划</a>
-        <a class="nav-menu__item" href="#history">操作记录</a>
-      </nav>
+      <div class="desktop-layout__result">
+        <main class="desktop-layout__main">
+          <PageHeading
+            icon
+            title="Power schedule"
+            description="Schedule a Linux or Proxmox VE host to power off and wake itself through the RTC alarm. Nothing leaves the machine: the panel talks directly to rtcwake."
+          >
+            <template #title-extra>
+              <LiveClock />
+            </template>
+          </PageHeading>
 
-      <div class="site-sidebar__foot">
-        <ThemeToggle v-model="theme" />
-        <button v-if="!demo" class="nav-menu__item nav-menu__item--bare" type="button" @click="onLogout">
-          退出登录
-        </button>
-        <span class="site-sidebar__host">{{ state?.host.name }}</span>
-        <span v-if="demo" class="site-sidebar__demo">演示模式</span>
-      </div>
-    </aside>
+          <section class="panel-view">
+            <div class="panel-view__main">
+              <HostInfo :state="state" />
 
-    <div class="desktop-layout__content">
-      <div class="route-path">
-        <span>控制台</span>
-        <span class="route-path__sep">/</span>
-        <span class="route-path__current">定时开机</span>
-      </div>
+              <section id="status" class="panel-section">
+                <h2 class="section-heading">运行状态</h2>
+                <StatusPanel v-if="state" :state="state" />
+              </section>
 
-      <main class="page-surface">
-        <header class="page-head">
-          <div>
-            <h1 class="page-title">定时开机</h1>
-            <p class="page-sub">通过 RTC 闹钟让主机在指定时间自动上电</p>
-          </div>
-          <LiveClock class="page-clock" />
-        </header>
+              <section id="rtc" class="panel-section">
+                <h2 class="section-heading">RTC 闹钟</h2>
+                <RtcClockWidget v-if="state" :rtc="state.rtc" :now="now" />
+              </section>
 
-        <div class="stack">
-          <HostInfo :state="state" />
+              <section id="quick" class="panel-section">
+                <h2 class="section-heading">快捷操作</h2>
+                <QuickActions :busy="busy" :can-schedule="canSchedule" @quick="onSchedule" />
+              </section>
 
-          <div id="status">
-            <StatusPanel v-if="state" :state="state" />
-          </div>
+              <section id="new" class="panel-section">
+                <h2 class="section-heading">新建计划</h2>
+                <ScheduleForm :disabled="!canSchedule" :busy="busy" @schedule="onSchedule" />
 
-          <div id="rtc">
-            <RtcClockWidget v-if="state" :rtc="state.rtc" :now="now" />
-          </div>
+                <div class="feed-entry-card">
+                  <div class="feed-entry-card__body">
+                    <h2>删除现有计划</h2>
+                    <p class="feed-entry-card__description">
+                      清除 RTC 闹钟，同时取消待执行的定点关机任务。
+                    </p>
+                    <div class="actions">
+                      <button
+                        class="btn btn--danger"
+                        type="button"
+                        :disabled="busy || (!state?.rtc.alarm_epoch && !state?.pending_window)"
+                        @click="onCancel"
+                      >
+                        清除唤醒计划
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
 
-          <div id="quick">
-            <QuickActions :busy="busy" :can-schedule="canSchedule" @quick="onSchedule" />
-          </div>
-
-          <div id="new">
-            <ScheduleForm :disabled="!canSchedule" :busy="busy" @schedule="onSchedule" />
-          </div>
-
-          <section class="card">
-            <h2 class="card__title"><span>删除现有计划</span></h2>
-            <p class="muted" style="margin: 0 0 14px; font-size: 13px">
-              清除 RTC 闹钟，同时取消待执行的定点关机任务。
-            </p>
-            <button
-              class="btn btn--danger"
-              type="button"
-              :disabled="busy || (!state?.rtc.alarm_epoch && !state?.pending_window)"
-              @click="onCancel"
-            >
-              清除唤醒计划
-            </button>
+              <section id="history" class="panel-section">
+                <h2 class="section-heading">操作记录</h2>
+                <HistoryTable v-if="state" :items="state.history" />
+              </section>
+            </div>
           </section>
 
-          <div id="history">
-            <HistoryTable v-if="state" :items="state.history" />
-          </div>
-        </div>
-      </main>
+          <PanelFooter :uptime-seconds="state?.host.uptime_seconds ?? 0" />
+        </main>
+      </div>
+
+      <ScrollSpySidebar :items="SECTIONS" @update:active="activeSection = $event" />
+      <FloatSettings v-model="theme" />
     </div>
-  </div>
+  </template>
 
   <div class="toast-layer">
     <div v-for="toast in toasts" :key="toast.id" class="toast" :class="`toast--${toast.kind}`">

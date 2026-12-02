@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import FloatSettings from './components/FloatSettings.vue'
+import BackgroundLayer from './components/background/BackgroundLayer.vue'
 import HistoryTable from './components/HistoryTable.vue'
 import HostInfo from './components/HostInfo.vue'
 import LiveClock from './components/LiveClock.vue'
@@ -15,6 +16,7 @@ import SiteBreadcrumb from './components/SiteBreadcrumb.vue'
 import SiteSidebar from './components/SiteSidebar.vue'
 import StatusPanel from './components/StatusPanel.vue'
 import { useNow } from './composables/useNow'
+import { useDisplayModePreference } from './composables/useDisplayModePreference'
 import { demoCancel, demoSchedule, demoState, isDemoMode } from './api-demo'
 import {
   cancel,
@@ -50,6 +52,7 @@ const toasts = ref<Toast[]>([])
 const theme = ref<'dark' | 'light'>('dark')
 const activeSection = ref(SECTIONS[0].anchor)
 const { now } = useNow()
+const { isConsole } = useDisplayModePreference()
 
 let timer: number | undefined
 let toastSeed = 0
@@ -234,7 +237,7 @@ onBeforeUnmount(stopPolling)
 
   <div v-else-if="loading" class="login"><p class="muted">正在连接面板…</p></div>
 
-  <template v-else>
+  <template v-else-if="!isConsole">
     <div class="desktop-layout">
       <SiteSidebar class="desktop-layout__sidebar" :items="SECTIONS" :active="activeSection" />
 
@@ -310,6 +313,23 @@ onBeforeUnmount(stopPolling)
 
       <ScrollSpySidebar :items="SECTIONS" @update:active="activeSection = $event" />
       <FloatSettings v-model="theme" />
+      <BackgroundLayer />
+    </div>
+  </template>
+
+  <template v-else>
+    <div class="desktop-layout desktop-layout--console">
+      <div class="desktop-layout__content">
+        <main class="desktop-layout__main">
+          <PageHeading title="Nexus Console" description="Type /mode/classic or use the display-mode control to return to the standard layout." />
+          <section class="panel-section">
+            <StatusPanel v-if="state" :state="state" />
+          </section>
+        </main>
+        <PanelFooter :uptime-seconds="state?.host.uptime_seconds ?? 0" />
+      </div>
+      <FloatSettings v-model="theme" />
+      <BackgroundLayer />
     </div>
   </template>
 

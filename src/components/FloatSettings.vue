@@ -1,7 +1,7 @@
 <template>
   <div
     class="float-controls"
-    :class="{ 'is-top-hidden': atTop, 'is-console': isConsole }"
+    :class="{ 'is-top-hidden': atTop }"
     aria-label="Quick controls"
   >
     <div class="float-controls__langs" :class="{ 'is-open': languageOpen }" :style="slotStyle('language')">
@@ -39,21 +39,6 @@
       </button>
     </div>
 
-    <button
-      v-if="isDesktop"
-      class="float-controls__button float-controls__opt-mode"
-      :class="{ 'is-visible': settingsOpen, 'is-active': isConsole }"
-      type="button"
-      :title="isConsole ? 'Switch to standard layout' : 'Switch to Nexus Console'"
-      :aria-label="isConsole ? 'Switch to standard layout' : 'Switch to Nexus Console'"
-      :aria-pressed="isConsole"
-      :aria-hidden="!settingsOpen"
-      :tabindex="settingsOpen ? 0 : -1"
-      :style="slotStyle('mode')"
-      @click="toggleDisplayMode"
-    >
-      <span class="float-controls__terminal-mark" aria-hidden="true">&gt;_</span>
-    </button>
 
     <button
       class="float-controls__button float-controls__opt-dynamic"
@@ -156,7 +141,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, onMounted, onBeforeUnmount, watch } from 'vue'
+import { computed, onBeforeMount, onBeforeUnmount, onMounted, ref } from 'vue'
 import { initThemePreference } from '../composables/useThemePreference'
 
 initThemePreference()
@@ -166,7 +151,6 @@ import { Brush, Expand, Fold, MagicStick, Setting, Top, Moon, Sunny } from '@ele
 import { useBackgroundPreference } from '../composables/useBackgroundPreference'
 import { useColorSchemePreference } from '../composables/useColorSchemePreference'
 import { useThemePreference } from '../composables/useThemePreference'
-import { useDisplayModePreference } from '../composables/useDisplayModePreference'
 import { useSidebarPreference } from '../composables/useSidebarPreference'
 
 initThemePreference()
@@ -177,7 +161,7 @@ const { colorScheme, colorSchemeOptions, setColorScheme } = useColorSchemePrefer
 const { theme, toggleTheme: toggleThemePreference } = useThemePreference()
 const emit = defineEmits<{ 'update:modelValue': [value: 'dark' | 'light'] }>()
 
-const { isDesktop, isConsole, toggleDisplayMode: toggleDisplayModePreference } = useDisplayModePreference()
+const isDesktop = ref(window.matchMedia('(min-width: 901px)').matches)
 const { sidebarCollapsed, toggleSidebarCollapsed } = useSidebarPreference()
 
 const settingsOpen = ref(false)
@@ -195,7 +179,6 @@ const rowSlots = computed(() => {
   const rows = ['theme']
   if (isDesktop.value) rows.push('sidebar')
   rows.push('color', 'language', 'dynamic')
-  if (isDesktop.value) rows.push('mode')
 
   return Object.fromEntries(rows.map((row, index) => [row, index + 1]))
 })
@@ -219,7 +202,15 @@ onBeforeUnmount(() => {
   document.removeEventListener('scroll', onScroll, true)
 })
 
-watch([isConsole, isDesktop], () => void nextTick(onScroll))
+const mediaQuery = window.matchMedia('(min-width: 901px)')
+function syncDesktop() { isDesktop.value = mediaQuery.matches }
+onMounted(() => mediaQuery.addEventListener('change', syncDesktop))
+onBeforeUnmount(() => mediaQuery.removeEventListener('change', syncDesktop))
+onBeforeMount(() => {
+  localStorage.removeItem('displayMode')
+  localStorage.removeItem('viewMode')
+  document.documentElement.classList.remove('console-mode-active')
+})
 
 const languages = [
   { code: 'zh', label: 'CN', name: 'Simplified Chinese' },
@@ -268,9 +259,6 @@ function toggleTheme() {
   toggleThemePreference()
 }
 
-function toggleDisplayMode() {
-  toggleDisplayModePreference()
-}
 
 function toggleSidebar() {
   toggleSidebarCollapsed()
@@ -574,33 +562,6 @@ function toggleSidebar() {
   to { transform: rotate(360deg); }
 }
 
-.float-controls.is-console .float-controls__button {
-  border-radius: 0;
-  box-shadow: none !important;
-  transition: none !important;
-}
-
-.float-controls.is-console .float-controls__settings {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-.float-controls.is-console .float-controls__settings :deep(.el-icon) {
-  animation: none;
-}
-
-.float-controls.is-console .float-controls__button:hover,
-.float-controls.is-console .float-controls__button:focus-visible {
-  box-shadow: none !important;
-  transform: none !important;
-}
-
-.float-controls.is-console .float-controls__langs,
-.float-controls.is-console .float-controls__schemes,
-.float-controls.is-console .float-controls__lang,
-.float-controls.is-console .float-controls__scheme {
-  transition: none !important;
-}
 
 @media (max-width: 900px) {
   .float-controls {

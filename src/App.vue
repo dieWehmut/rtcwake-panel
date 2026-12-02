@@ -238,7 +238,8 @@ onBeforeUnmount(stopPolling)
     <div class="desktop-layout">
       <SiteSidebar class="desktop-layout__sidebar" :items="SECTIONS" :active="activeSection" />
 
-      <SiteBreadcrumb :crumbs="crumbs" />
+      <div class="desktop-layout__content">
+        <SiteBreadcrumb :crumbs="crumbs" />
 
       <div class="desktop-layout__result">
         <main class="desktop-layout__main">
@@ -304,6 +305,7 @@ onBeforeUnmount(stopPolling)
 
           <PanelFooter :uptime-seconds="state?.host.uptime_seconds ?? 0" />
         </main>
+      </div>
       </div>
 
       <ScrollSpySidebar :items="SECTIONS" @update:active="activeSection = $event" />

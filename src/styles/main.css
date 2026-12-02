@@ -729,6 +729,24 @@ body::before {
   --sidebar-swap-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
+.desktop-layout__content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100vh;
+  margin-left: var(--site-sidebar-width);
+  isolation: isolate;
+  transition: margin-left var(--sidebar-swap-duration) var(--sidebar-swap-ease);
+  background:
+    var(--site-mesh-line-row),
+    var(--site-mesh-line-column),
+    radial-gradient(circle at 76% 7%, color-mix(in srgb, var(--site-accent) 8%, transparent), transparent 32%),
+    transparent;
+  background-attachment: fixed;
+  background-size: var(--site-mesh-background-size);
+}
+
 .desktop-layout__sidebar {
   position: fixed;
   inset: 0 auto 0 0;
@@ -983,6 +1001,10 @@ body::before {
 @media (max-width: 900px) {
   :root {
     --site-sidebar-panel-width: min(82vw, 320px);
+  }
+
+  .desktop-layout__content {
+    margin-left: 0;
   }
 
   .desktop-layout__sidebar {

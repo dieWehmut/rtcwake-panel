@@ -123,7 +123,6 @@ function useAvatarFallback() {
 
 <style scoped>
 .site-sidebar {
-  position: relative;
   display: flex;
   flex-direction: column;
   width: var(--site-sidebar-panel-width);

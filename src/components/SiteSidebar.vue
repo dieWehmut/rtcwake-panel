@@ -115,6 +115,20 @@ function useAvatarFallback() {
       </a>
     </nav>
 
+    <a
+      class="nav-menu__item nav-menu__item--bottom"
+      href="https://github.com/dieWehmut/rtcwake-panel"
+      target="_blank"
+      rel="noopener noreferrer"
+      title="rtcwake-panel on GitHub"
+      aria-label="rtcwake-panel on GitHub"
+    >
+      <svg class="nav-menu__icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+        <path d="M12 .8a11.4 11.4 0 0 0-3.6 22.2c.6.1.8-.2.8-.5v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.4 11.4 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.6.8.5A11.4 11.4 0 0 0 12 .8Z" />
+      </svg>
+      <span>rtcwake-panel</span>
+    </a>
+
     <div class="site-sidebar__foot">
       <slot />
     </div>

@@ -1026,11 +1026,14 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             candidate = self._safe_candidate(web_root, web_root / "index.html")
             cache_control = "no-store"
-        elif path.startswith("/assets/"):
-            assets_root = (web_root / "assets").resolve(strict=False)
+        elif path.startswith("/assets/") or path.startswith("/fonts/"):
+            asset_prefix, asset_directory = (
+                ("/assets/", "assets") if path.startswith("/assets/") else ("/fonts/", "fonts")
+            )
+            assets_root = (web_root / asset_directory).resolve(strict=False)
             if not path_is_within(web_root, assets_root):
                 raise APIError(404, "NOT_FOUND", "not found")
-            relative = path[len("/assets/") :]
+            relative = path[len(asset_prefix) :]
             if not relative:
                 raise APIError(404, "NOT_FOUND", "not found")
             candidate = self._safe_candidate(assets_root, assets_root / relative)
@@ -1056,7 +1059,9 @@ class PanelRequestHandler(BaseHTTPRequestHandler):
     def _send_file(self, path: Path, cache_control: str, head_only: bool) -> None:
         try:
             size = path.stat().st_size
-            content_type = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+            content_type = "font/ttf" if path.suffix.lower() == ".ttf" else (
+                mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+            )
             handle = path.open("rb")
         except OSError as exc:
             raise APIError(404, "NOT_FOUND", "not found") from exc

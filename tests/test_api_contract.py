@@ -35,6 +35,8 @@ class APIContractTests(unittest.TestCase):
         cls.web_root.mkdir()
         cls.index_contents = "<!doctype html><title>rtcwake panel test</title>"
         (cls.web_root / "index.html").write_text(cls.index_contents, encoding="utf-8")
+        (cls.web_root / "fonts").mkdir()
+        (cls.web_root / "fonts" / "panel.ttf").write_bytes(b"\x00\x01\x00\x00test-font")
         config_path = temporary_root / "config.json"
         config_path.write_text(
             json.dumps({"token": "test-panel-token", "listen_host": "127.0.0.1", "listen_port": 1}),
@@ -167,6 +169,16 @@ class APIContractTests(unittest.TestCase):
 
     def test_08_unknown_api_returns_not_found(self):
         self.assert_api_error(404, "NOT_FOUND", self.request("GET", "/api/xxx"))
+
+    def test_09_serves_local_font_as_binary_asset(self):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        self.addCleanup(connection.close)
+        connection.request("GET", "/fonts/panel.ttf")
+        response = connection.getresponse()
+        body = response.read()
+        self.assertEqual(200, response.status)
+        self.assertEqual("font/ttf", response.headers.get("Content-Type"))
+        self.assertEqual(b"\x00\x01\x00\x00test-font", body)
 
     def test_09_asset_traversal_does_not_leak_system_file(self):
         for path in (
